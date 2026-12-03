@@ -491,7 +491,19 @@ OUTCOME=""
 # narrative + flag-analysis calls below). Persisted to the meta_cost column so
 # watch-metrics can report reflection overhead as a fraction of total spend.
 META_COST=0
-if [ -n "$CONDENSED" ]; then
+# Skip the narrative on trivial, non-flagged sessions: a 2-turn Q&A or a /login
+# with 0 files modified yields no useful reflection, yet still paid a flat
+# per-session narrative cost — measured at 42% of a window's whole reflection
+# overhead when the workflow is many tiny sessions. Flagged sessions always keep
+# the narrative (they drive the morning review), so gate only the trivial rest.
+NARRATIVE_TRIVIAL=false
+if [ "$FLAGGED" != true ] && [ "$TOTAL_TURNS" -lt 3 ] && [ "$FILES_MODIFIED_COUNT" -eq 0 ]; then
+  NARRATIVE_TRIVIAL=true
+fi
+if [ -n "$CONDENSED" ] && [ "$NARRATIVE_TRIVIAL" = true ]; then
+  log_info "skipping narrative: trivial session (${TOTAL_TURNS} turns, 0 files, not flagged)"
+fi
+if [ -n "$CONDENSED" ] && [ "$NARRATIVE_TRIVIAL" != true ]; then
   log_info "generating LLM narrative (${NARRATIVE_MODEL})"
   # Build the prompt. It is one big double-quoted string, so ${VARS} are
   # interpolated and \" / \$ are literal quote / dollar characters in the text.
