@@ -3,22 +3,27 @@
 # test-pii-scrub.sh — unit tests for lib/pii-scrub.sh
 #
 # Deterministic, no network, no LLM — runs in the default test sweep.
-# Uses a throwaway STATE_DIR with a synthetic denylist so the test never
-# depends on (or leaks) the real gitignored denylist.
+# Uses a throwaway STATE_DIR with synthetic lists so the test never
+# depends on (or leaks) the real gitignored scrub list or denylist.
 # =============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Throwaway state dir with a synthetic denylist.
+# Throwaway state dir with a synthetic scrub list.
 STATE_DIR=$(mktemp -d)
 trap 'rm -rf "$STATE_DIR"' EXIT
-cat > "$STATE_DIR/pii-denylist.txt" << 'EOF'
-# synthetic test denylist
+cat > "$STATE_DIR/pii-scrub-list.txt" << 'EOF'
+# synthetic test scrub list
 Acme Corp|<customer-org>
 Jane Doe|<customer-name>
 Globex|<customer-org>
 Initech|<customer/org>
+EOF
+# The pre-push denylist (term|note) must NOT drive the scrub: its second field
+# is a human note, and substituting it garbled every recorded field.
+cat > "$STATE_DIR/pii-denylist.txt" << 'EOF'
+you|first name; the public repo uses /home/you
 EOF
 
 source "$SCRIPT_DIR/lib/pii-scrub.sh"
@@ -69,6 +74,10 @@ check "denylist person name" \
 check "single-word term respects word boundaries" \
   "legacy Globex account moved to Globexton office" \
   "legacy <customer-org> account moved to Globexton office"
+
+check "pre-push denylist notes are never substituted" \
+  "Check file /home/you/my-app/app.py" \
+  "Check file /home/you/my-app/app.py"
 
 check "ticket keys and repo names untouched" \
   "SUP-123 fixed in acme-app" \

@@ -73,7 +73,7 @@ freeze-fixture.sh ──sources──> config.sh, lib/sessions-db.sh
 | `flag-analysis.sh` | `build_flag_prompt` / `extract_flag_json` — the single source for the LLM flag-analysis prompt (shared with the golden test). |
 | `flag-eval.sh` | The eval-harness engine: runs the flag prompt over the golden corpus, majority-of-3 per case, prints the precision/recall scorecard. |
 | `narrative-check.sh` | `validate_narrative` — cross-checks the LLM narrative against the deterministic metrics to catch confabulation (sets `narrative_confidence`). |
-| `pii-scrub.sh` | `scrub_pii` — denylist-driven scrub applied to everything recorded. |
+| `pii-scrub.sh` | `scrub_pii` — pattern + scrub-list (`pii-scrub-list.txt`) scrub applied to everything recorded. |
 | `git-activity.sh` | `scan_git_activity` / `scan_pull_requests` — find a day's commits and PRs via git + the `gh` CLI. |
 | `i18n.sh` | The `I18N_*` UI strings (English). |
 | `article-suggestions.sh` | Pick + write the "suggested reading" into a day's JSON. |

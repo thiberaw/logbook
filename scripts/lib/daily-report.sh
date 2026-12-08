@@ -93,7 +93,7 @@ SESSIONS=$(db_query_sessions_for_date "$REPORT_DATE")  # JSON array of session r
 # render-time pass catches anything that still slipped through. All three use
 # the same scrub_pii (lib/pii-scrub.sh): atlassian URLs collapse to ticket
 # keys, emails -> <email>, org IDs -> <id>, plus the gitignored customer-name
-# denylist ($STATE_DIR/pii-denylist.txt).
+# scrub list ($STATE_DIR/pii-scrub-list.txt).
 source "$SCRIPT_DIR/lib/pii-scrub.sh"
 
 # Everything inside this { ... } block prints the report to stdout; the closing

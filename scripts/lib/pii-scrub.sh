@@ -16,8 +16,8 @@
 # TWO LAYERS:
 #   1. Mechanical patterns (always on): email addresses, atlassian.net URLs
 #      (browse links collapse to the bare ticket key), customer org/user IDs.
-#   2. Denylist ($STATE_DIR/pii-denylist.txt, OPTIONAL): customer names and
-#      org names that no regex can recognize. One entry per line:
+#   2. Scrub list ($STATE_DIR/pii-scrub-list.txt, OPTIONAL): customer names
+#      and org names that no regex can recognize. One entry per line:
 #          term|replacement        e.g.  Acme Corp|<customer-org>
 #      Lines starting with # are comments; replacement defaults to
 #      <customer-org> when omitted. Single-word terms are matched on word
@@ -26,12 +26,14 @@
 #      customer names is itself PII and must never be committed. Seed it
 #      with each customer that appears in a support session; the LLM prompt
 #      rules are the first line of defense, this list catches the slips.
+#      NOT pii-denylist.txt: that is the pre-push list (term|note), and its
+#      second field is a human note — substituting it garbles recorded text.
 # =============================================================================
 
 # scrub_pii — filter stdin to stdout. Safe on JSON (replacements contain no
 # quotes or backslashes) and on markdown.
 scrub_pii() {
-  local denylist="${STATE_DIR:-/nonexistent}/pii-denylist.txt"
+  local denylist="${STATE_DIR:-/nonexistent}/pii-scrub-list.txt"
 
   # Layer 1 — mechanical patterns. Same atlassian collapse as the historical
   # report sanitizer, plus emails and numeric org/user IDs.
@@ -43,7 +45,7 @@ scrub_pii() {
     -e 's#[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}#<email>#g' \
     -e 's#\borg(anization)? [0-9]{5,}#org <id>#g' \
   | {
-    # Layer 2 — denylist, if present.
+    # Layer 2 — scrub list, if present.
     if [ -f "$denylist" ]; then
       local args=() term repl escaped repl_escaped
       while IFS='|' read -r term repl; do

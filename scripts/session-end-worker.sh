@@ -643,7 +643,7 @@ log_info "writing to SQLite"
 # Last line of defense before anything is recorded: scrub LLM outputs. The
 # narrative and flag prompts already forbid customer PII, but prompt compliance
 # is probabilistic — the deterministic scrub catches the slips (and the
-# denylist catches known customer names no regex can recognize).
+# scrub list catches known customer names no regex can recognize).
 [ -n "$NARRATIVE" ] && NARRATIVE=$(printf '%s' "$NARRATIVE" | scrub_pii)
 [ -n "$ANALYSIS_ISSUE" ] && ANALYSIS_ISSUE=$(printf '%s' "$ANALYSIS_ISSUE" | scrub_pii)
 [ -n "$ANALYSIS_SUGGESTION" ] && ANALYSIS_SUGGESTION=$(printf '%s' "$ANALYSIS_SUGGESTION" | scrub_pii)
