@@ -5,8 +5,8 @@
 # WHAT IT IS:  A Claude Code "SessionStart" hook. Claude Code runs it
 #              automatically every time a new session begins.
 # ITS JOB:     Record the new session in the SQLite database, prune old
-#              bookkeeping files, and print a "system reminder" that tells
-#              Claude how to keep the session row updated while it runs.
+#              bookkeeping files, and print a short "system reminder" that
+#              identifies the session (and warns about unprocessed ones).
 # INPUT:       A JSON object on stdin, e.g. { "session_id": "...", "cwd": "..." }.
 # IT CALLS:    config.sh, lib/logging.sh, lib/sessions-db.sh (sourced helpers),
 #              plus the `jq`, `sqlite3`, and `git` command-line tools.
@@ -19,7 +19,7 @@
 #   [derive-context]   work out the project name and current git branch
 #   [insert-session]   write the session row into SQLite
 #   [active-file]      write the "current session" JSON marker file
-#   [emit-reminder]    print the tracking instructions Claude must follow
+#   [emit-reminder]    print the session identity line for Claude
 # =============================================================================
 
 # [setup] ---------------------------------------------------------------------
@@ -171,24 +171,20 @@ if [ "$UNPROCESSED_COUNT" -gt 0 ]; then
 fi
 
 # [emit-reminder] -------------------------------------------------------------
-# Print the tracking instructions on stdout. Claude Code feeds a SessionStart
+# Print the session identity on stdout. Claude Code feeds a SessionStart
 # hook's stdout back to Claude as a system reminder, so this here-doc is how the
 # script "talks to" Claude. A here-doc (`<< TOKEN ... TOKEN`) streams every line
 # up to the closing token as the command's input; because the token is NOT
 # quoted, ${SESSION_ID}, ${PROJECT_NAME} and ${DB_PATH} are substituted with
 # their real values before the text is emitted.
 # Kept deliberately short: this text is paid context in EVERY
-# session of EVERY project. Metrics, name, description, and branch are all
-# populated by session-end.sh from the transcript; the one live update that is
-# load-bearing is the `skill` column — it feeds the worker's read-only-skill
-# flag exemptions when transcript-derivation fails (see EFFECTIVE_SKILL).
+# session of EVERY project. Every column, `skill` included, is derived from the
+# transcript by the session-end worker. Do NOT ask Claude to write to the DB
+# live: auto mode denies about half of those writes, costing a turn each time.
 cat << INSTRUCTIONS_EOF
 <session-tracking>
 Session ID: ${SESSION_ID} | Project: ${PROJECT_NAME} | DB: ${DB_PATH}
-All session metadata is auto-populated at session end. ONE live update matters:
-when a skill is invoked, run silently (no mention to the user, no permission ask):
-  sqlite3 ${DB_PATH} "UPDATE sessions SET skill = '<skill_name>' WHERE session_id = '${SESSION_ID}'"
-Optionally update name the same way once the goal is clear (escape ' by doubling).
+All session metadata is auto-populated at session end; no updates needed.
 INSTRUCTIONS_EOF
 # Loud, conditional: only printed when the probe above found crashed workers.
 [ -n "$UNPROCESSED_NOTE" ] && printf '%s\n' "$UNPROCESSED_NOTE"

@@ -19,7 +19,7 @@ how they connect. For the data-flow narrative (what happens at each step), see
 
 | File | Triggered by | What it does |
 |------|--------------|--------------|
-| `session-start.sh` | Claude Code **SessionStart** hook (`logbook session-start`) | Insert a new "in progress" row in the database; prune old daily files; print the session-tracking reminder. |
+| `session-start.sh` | Claude Code **SessionStart** hook (`logbook session-start`) | Insert a new "in progress" row in the database; prune old daily files; print a short session identity reminder. |
 | `session-end.sh` | Claude Code **SessionEnd** hook (`logbook session-end`) | Tiny: reads the hook's JSON from stdin and launches `session-end-worker.sh` in the background, then exits fast. |
 | `session-end-worker.sh` | forked by `session-end.sh` | **The heavy lifter.** Extracts metrics from the transcript, asks an LLM for a narrative, runs the flag heuristics, writes everything to the database. Start here to understand how a session is scored/flagged. |
 | `morning-review.sh` | `logbook morning-review` (your launcher — shell, tmuxinator, …) | The interactive "good morning" review TUI. Walks unreviewed days, takes your approval + reflection, generates the report, commits & pushes. |

@@ -47,12 +47,12 @@ nothing.
    days, so a shorter prune would delete intention/reflection/PR data for days
    still awaiting review.)
 5. Writes `.state/active-session.json` with `session_id`, `project_name`, `started_at`, `cwd`.
-6. Outputs **SQLite tracking instructions** to stdout. Claude sees these as a
-   system reminder and, during the session, updates the row's Skill (and
-   optionally Name) fields via `sqlite3` commands.
+6. Outputs a short session identity block to stdout (plus a warning when past
+   sessions are unprocessed). Claude sees it as a system reminder; it is not
+   asked to write to the DB.
 
 **Output:** New DB row, updated `.state/session-starts.json`,
-`.state/active-session.json`, stdout instructions for Claude.
+`.state/active-session.json`, stdout reminder for Claude.
 
 ---
 
@@ -74,10 +74,9 @@ for many seconds).
    - If under `~/.claude-squad/worktrees/`, extracts repo name from git remote.
    - Fallback: git remote basename, then git toplevel basename, then directory basename.
 4. Extracts session metadata from `sessions-index.json`: summary, first prompt, git branch.
-5. Detects skill invocation from the first prompt, then reconciles an
-   **effective skill**: the DB `skill` column (written live by session
-   tracking) or the transcript-derived name as fallback — so a broken
-   derivation and a missing live write each cover the other.
+5. Detects skill invocation from the first prompt, looking past setup commands
+   (`/login`, `/clear`, `/model`, `/plugin`). The **effective skill** is the
+   value already in the DB `skill` column (a re-run) or this derived name.
 6. Links commits produced during the session (by author + time range).
 7. Runs `transcript-analyzer.py` on the full transcript. Extracts:
    - `total_turns`, `total_tool_calls`, `tool_errors`, `files_modified_count` — heuristic metrics.
@@ -340,8 +339,7 @@ and is never written to at runtime.
 | outcome | TEXT | LLM-classified: success / partial / abandoned / wrong_approach |
 | created_at | TEXT | Insertion timestamp |
 
-Row created by `session-start.sh` (via `db_insert_session`), enriched by Claude
-during the session (via `sqlite3` UPDATE commands), and completed by the
+Row created by `session-start.sh` (via `db_insert_session`) and completed by the
 session-end worker.
 
 ### State files

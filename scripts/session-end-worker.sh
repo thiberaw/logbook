@@ -207,20 +207,15 @@ elif [[ "$FIRST_PROMPT" == "Base directory for this skill:"* ]]; then
 fi
 
 # [effective skill] -----------------------------------------------------------
-# Resolve the effective skill for flagging decisions. Prefer the value the live
-# SessionStart tracking already wrote to the DB `skill` column; fall back to the
-# transcript-derived SKILL_NAME when tracking didn't fire (it is Claude-dependent
-# and can be empty). Keying the read-only-skill exemptions off this
-# combined value makes them robust to BOTH failure modes seen in the wild:
-# FIRST_PROMPT-format changes that broke derivation, and missing live-tracking
-# writes that left the column empty.
-# `db_get_field` reads the skill column the live SessionStart tracking may have
-# already written; `|| true` keeps -e happy if the row/field is missing.
+# Resolve the effective skill for flagging decisions. On a first run the DB
+# `skill` column is empty, so this is the transcript-derived SKILL_NAME; on a
+# re-run (backfill) the value already stored wins. Nothing else writes the
+# column, so derivation has no backstop — test-record-transcript.sh pins it.
+# `db_get_field` reads the stored value; `|| true` keeps -e happy if the
+# row/field is missing.
 DB_SKILL=$(db_get_field "$SESSION_ID" "skill" || true)
 # `${DB_SKILL:-$SKILL_NAME}` = use the DB value, but fall back to the
-# transcript-derived name when the DB value is empty. This makes the read-only
-# skill exemptions below robust to BOTH failure modes: a missing live-tracking
-# write AND a first-prompt format change that broke transcript derivation.
+# transcript-derived name when the DB value is empty.
 EFFECTIVE_SKILL="${DB_SKILL:-$SKILL_NAME}"
 
 # [commits] -------------------------------------------------------------------

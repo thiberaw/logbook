@@ -355,8 +355,17 @@ def parse_slash_command(text: str) -> Optional[str]:
     return cmd
 
 
+# Built-in commands that only prepare a session; the real request comes after.
+SETUP_COMMANDS = {"/login", "/clear", "/model", "/plugin"}
+
+
 def extract_first_prompt(path: str) -> str:
-    """Return the first substantive user message, truncated to 120 chars."""
+    """Return the first substantive user message, truncated to 120 chars.
+
+    Setup commands are looked past so "/login" then "/improve" is recorded as an
+    /improve session; one is returned only when nothing else was typed.
+    """
+    setup_prompt = ""
     for entry in parse_jsonl(path):
         entry_type = entry.get("type", "")
 
@@ -385,13 +394,16 @@ def extract_first_prompt(path: str) -> str:
             continue
         if text.startswith("You are a"):
             continue
+        if slash and text.split()[0] in SETUP_COMMANDS:
+            setup_prompt = setup_prompt or text[:120]
+            continue
 
         # Truncate to 120 chars
         if len(text) > 120:
             return text[:117] + "..."
         return text
 
-    return ""
+    return setup_prompt
 
 
 # ---------- Condensed transcript ----------

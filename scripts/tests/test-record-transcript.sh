@@ -181,6 +181,27 @@ NAME3=$(sqlite3 "$DB" "SELECT name FROM sessions WHERE session_id='$SID3';")
 assert_contains "name uses real prompt, not CLAUDE.md paste" "Validate the python cells" "$NAME3"
 assert_absent   "name does not collapse to Sharing-preamble"  "Sharing" "$NAME3"
 
+# --- 6) skill is derived from the transcript alone ----------------------------
+# Nothing writes the skill column live, so derivation is the only source: the
+# read-only-skill flag exemptions silently stop applying if it breaks.
+echo "== skill derived from the opening slash command =="
+skill_fixture() {     # <session id> <command>... → one tagged user turn per command, then a reply
+  local sid="$1" cmd; shift
+  for cmd in "$@"; do
+    printf '{"type":"user","userType":"external","sessionId":"%s","cwd":"%s","timestamp":"2026-10-20T10:00:00.000Z","message":{"role":"user","content":"<command-name>%s</command-name>"}}\n' "$sid" "$PROJ" "$cmd"
+  done
+  printf '{"type":"assistant","requestId":"s1","sessionId":"%s","cwd":"%s","timestamp":"2026-10-20T10:01:00.000Z","message":{"id":"s1","model":"claude-opus-4-8","usage":{"input_tokens":100,"output_tokens":50},"content":[{"type":"text","text":"On it, starting the work."}]}}\n' "$sid" "$PROJ"
+}
+check_skill() {       # <name> <expected skill> <id suffix> <command>...
+  local name="$1" exp="$2" sid="testsess-0000-4000-8000-00000000000$3"; shift 3
+  skill_fixture "$sid" "$@" > "$TMP/$sid.jsonl"
+  bash "$SCRIPT_DIR/record-transcript.sh" "$TMP/$sid.jsonl" >/dev/null
+  assert_eq "$name" "$exp" "$(sqlite3 "$DB" "SELECT skill FROM sessions WHERE session_id='$sid';")"
+}
+check_skill "opening /review-pr"                   "review-pr" 4 /review-pr
+check_skill "setup commands are looked past"       "improve"   5 /login /model /improve
+check_skill "setup-only session is still recorded" "login"     6 /login
+
 echo ""
 if [ "$FAILS" -eq 0 ]; then
   echo "test-record-transcript: ALL PASS"

@@ -29,12 +29,9 @@ This skill runs in three strict phases:
 command -v logbook >/dev/null || { echo "logbook not on PATH — run the tool's install.sh"; exit 1; }
 ```
 
-**Run the session-start skill-tracking `sqlite3 … UPDATE … SET skill` as its own
-isolated Bash call** — never bundled with the Step-0 path resolution or any
-read-only discovery. The auto-mode classifier denies a batch that mixes a state
-mutation with read commands, costing a retry (seen two consecutive runs). Same
-rule for writing the `last-improve-date` state file: keep mutations in their own
-call, and prefer Write/Edit over shell redirection for state files.
+**Keep state mutations in their own call** (e.g. the `last-improve-date` file),
+never bundled with read-only discovery — the auto-mode classifier denies mixed
+batches, costing a retry. Prefer Write/Edit over shell redirection for state files.
 
 Every path below resolves through the `logbook` CLI. Without this guard,
 `$(logbook path …)` expands empty and the workflow proceeds against broken
