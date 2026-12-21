@@ -186,26 +186,33 @@ merge_feed() {
 }
 
 # --- [fetch_hn] Hacker News via Algolia API ----------------------------------
-fetch_hn() {
-  local hn_json
-  # Query Algolia's HN search API. The URL filters to stories matching the keywords,
-  # created after $SINCE_EPOCH (%3E is a URL-encoded ">"), max 10 hits.
-  # `|| echo '{"hits":[]}'` gives a valid empty response if curl fails.
-  hn_json=$(curl -sS --max-time "$FETCH_TIMEOUT" \
-    "https://hn.algolia.com/api/v1/search?query=claude+code+OR+agentic+coding+OR+ai+coding&tags=story&numericFilters=created_at_i%3E$SINCE_EPOCH&hitsPerPage=10" \
-    2>/dev/null || echo '{"hits":[]}')
+# Algolia has no OR operator (every word must match), so each phrase is its own
+# search, matched on titles only: post bodies mention these tools in passing, which
+# let unrelated posts in. HN_MIN_POINTS drops launches nobody voted for.
+HN_PHRASES=("claude code" "agentic coding" "ai coding")
+HN_MIN_POINTS=5
 
-  # Reshape each Algolia hit into our common article schema.
-  # `[.hits[] | {...}]` = for every element of .hits, build an object, collect into an array.
-  echo "$hn_json" | jq '[.hits[] | {
+fetch_hn() {
+  local phrase
+  for phrase in "${HN_PHRASES[@]}"; do
+    # -G sends the --data-urlencode pairs as the query string. A failed search
+    # prints nothing, so the other phrases still count.
+    curl -sS -G --max-time "$FETCH_TIMEOUT" "https://hn.algolia.com/api/v1/search" \
+      --data-urlencode "query=$phrase" \
+      --data-urlencode "tags=story" \
+      --data-urlencode "restrictSearchableAttributes=title" \
+      --data-urlencode "numericFilters=created_at_i>$SINCE_EPOCH,points>=$HN_MIN_POINTS" \
+      --data-urlencode "hitsPerPage=30" 2>/dev/null || true
+  done | jq -s '[.[].hits[]? | {
     title: .title,
     url: (.url // ("https://news.ycombinator.com/item?id=" + (.objectID // ""))),   # `//` = use left, or right if left is null/missing (link to HN thread if no story URL)
     published: .created_at,
+    points: .points,                           # votes, used to order the final list
     description: (.story_text // "")[0:300],   # body text, truncated to 300 chars
     source: "hackernews",
     source_domain: "news.ycombinator.com",
-    priority: 1
-  }]' 2>/dev/null || echo "[]"
+    priority: 5
+  }] | unique_by(.url)' 2>/dev/null || echo "[]"
 }
 
 # --- [fetch_claude_code_releases] Claude Code GitHub releases (gh + jq) -------
@@ -463,7 +470,8 @@ source_enabled anthropic-engineering && merge_feed "$(fetch_anthropic "https://w
 # Priority 1: Anthropic Research (HTML-scraped, no RSS)
 source_enabled anthropic-research && merge_feed "$(fetch_anthropic "https://www.anthropic.com/research" "research")"
 
-# Priority 1: Hacker News (pre-filtered by Algolia keyword query)
+# Priority 5: Hacker News (pre-filtered by its title search). Behind the newsletters:
+# they publish rarely, and the much larger HN pool would bury them.
 source_enabled hn && merge_feed "$(fetch_hn)"
 
 # Priority 2: Addyo Substack (keyword-filtered below)
@@ -478,8 +486,8 @@ source_enabled pragmaticengineer && merge_feed "$(parse_feed "https://newsletter
 # Priority 4: Daniel Miessler (keyword-filtered below)
 source_enabled danielmiessler && merge_feed "$(parse_feed "https://danielmiessler.com/feed.rss" "danielmiessler" "danielmiessler.com" 4)"
 
-# Priority 5: r/ClaudeCode (noisy — quality-filtered below)
-source_enabled r-claudecode && merge_feed "$(parse_feed "https://www.reddit.com/r/ClaudeCode/.rss" "r-claudecode" "reddit.com/r/ClaudeCode" 5)"
+# Priority 6: r/ClaudeCode (noisy — quality-filtered below)
+source_enabled r-claudecode && merge_feed "$(parse_feed "https://www.reddit.com/r/ClaudeCode/.rss" "r-claudecode" "reddit.com/r/ClaudeCode" 6)"
 
 # --- [keyword filter] keep only AI-coding-relevant items ---------------------
 # Keyword filter for non-HN sources. The `|`-separated string is a regex alternation
@@ -487,11 +495,11 @@ source_enabled r-claudecode && merge_feed "$(parse_feed "https://www.reddit.com/
 KEYWORDS="agentic|ai coding|ai-assisted|llm|copilot|mcp server|model context protocol|prompt engineering|coding agent|ai pair programming|vibe coding|ai code review|ai workflow|ai architect|benchmark|deep dive|case study|best practices|reasoning model|chain of thought|tool use|function calling|rag |retrieval augmented|claude|ai agent|ai infrastructure|ci pipeline|ci failure|testing strategy|flaky test|migration guide|breaking change|software engineer|developer productivity|developer experience|code generation|code review|saas|ai rollout|tokenmaxx"
 
 TMP=$(mktemp)
-# For each item: priority 0-1 (releases/Anthropic) pass through untouched; everything
+# For each item: priority 0-1 (releases/Anthropic) and HN pass through untouched; everything
 # else must match a keyword in its title+description (`test($kw; "i")`, "i" = case-insensitive)
 # or it is dropped (`empty`). Result written to TMP, then moved over the accumulator.
 jq --arg kw "$KEYWORDS" '[.[] |
-  if .priority <= 1 then .
+  if .priority <= 1 or .source == "hackernews" then .
   else
     if ((.title + " " + (.description // "")) | test($kw; "i")) then .
     else empty end
@@ -523,9 +531,9 @@ jq --arg ext "$EXCLUDE_TITLE" --arg exc "$EXCLUDE_COMBINED" '[.[] |
 # --- Quality filter for Reddit: stricter bar (kills memes/questions/image posts) ---
 # Requires 300+ char description AND at least one keyword match
 TMP=$(mktemp)
-# Only priority >= 5 (Reddit) gets the strict treatment; everything else passes through.
+# Only priority >= 6 (Reddit) gets the strict treatment; everything else passes through.
 jq --arg kw "$KEYWORDS" '[.[] |
-  if .priority >= 5 then
+  if .priority >= 6 then
     select(.title | test("\\?\\s*$") | not) |   # drop titles ending in "?" (questions)
     # Clean the description with a chain of `gsub` (regex search-and-replace) steps,
     # then bind the cleaned text to $clean for the two checks that follow:
@@ -551,10 +559,10 @@ TMP=$(mktemp)
 # `group_by(.url)` buckets items sharing a URL; `[] | .[0]` takes the first of each bucket.
 jq '[group_by(.url)[] | .[0]]' "$MERGE_FILE" > "$TMP" && mv "$TMP" "$MERGE_FILE"
 
-# --- Sort by priority then recency ---
+# --- Sort by priority, then most-voted first (only HN has points) ---
 TMP=$(mktemp)
 # `sort_by(.priority)` orders ascending, so priority 0 (releases) ends up first.
-jq 'sort_by(.priority)' "$MERGE_FILE" > "$TMP" && mv "$TMP" "$MERGE_FILE"
+jq 'sort_by([.priority, -(.points // 0)])' "$MERGE_FILE" > "$TMP" && mv "$TMP" "$MERGE_FILE"
 
 # --- Write cache ---
 FETCHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")   # UTC timestamp recorded in the cache
