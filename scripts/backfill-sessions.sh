@@ -78,19 +78,12 @@ while IFS= read -r SESSION_ID; do
     continue
   fi
 
-  # Derive the working directory (CWD) from the project-dir name. Claude encodes
-  # a project's absolute path by replacing every "/" with "-", e.g.
-  #   ~/.claude/projects/-home-you-projects-my-app-services-api/
-  #     → /home/you/projects/my-app/services/api
-  # `dirname` gets the project dir, `basename` strips the leading path.
-  PROJECT_ENCODED=$(basename "$(dirname "$TRANSCRIPT")")
-  # Reverse the encoding: 1st sed turns every "-" back into "/"; 2nd sed strips
-  # the now-leading "/" (the encoded name began with a "-"); then we re-add a
-  # single leading "/" to form a clean absolute path.
-  CWD=$(echo "$PROJECT_ENCODED" | sed 's/-/\//g' | sed 's|^/||')
-  CWD="/$CWD"
+  # Take the working directory from the transcript itself (as record-transcript
+  # does). The project-dir name can't be decoded: Claude encodes "/" as "-", so
+  # my-app and my/app look the same.
+  CWD=$(jq -r 'select(.cwd != null) | .cwd' "$TRANSCRIPT" 2>/dev/null | head -1 || true)
 
-  echo "  BACKFILL $SESSION_ID → $PROJECT_ENCODED"
+  echo "  BACKFILL $SESSION_ID → $CWD"
 
   # Reset status so the worker is allowed to update this row again.
   sqlite3 "$DB_PATH" "UPDATE sessions SET status = 'in_progress' WHERE session_id = '$SESSION_ID';"

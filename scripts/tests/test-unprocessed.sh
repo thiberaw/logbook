@@ -28,7 +28,7 @@ export HOME="$TMP/home"
 export LOGBOOK_DATA_DIR="$TMP/data"
 CLAUDE_PROJECTS_DIR="$HOME/.claude/projects"
 DB="$LOGBOOK_DATA_DIR/.state/sessions.db"
-PROJ="$TMP/proj"
+PROJ="$TMP/my-app"      # hyphen: must survive backfill recovering the folder
 mkdir -p "$LOGBOOK_DATA_DIR/.state" "$CLAUDE_PROJECTS_DIR/-proj" "$PROJ" "$TMP/bin"
 echo '[]' > "$LOGBOOK_DATA_DIR/.state/articles-cache.json"   # fresh → no background fetch
 export PATH="$TMP/bin:$PATH"
@@ -87,6 +87,7 @@ sqlite3 "$DB" "UPDATE sessions SET created_at = datetime('now', '-3 hours') WHER
 assert_eq "session-start reports 1"       "1"   "$(note_count "$(start probe-1)")"
 bash "$SCRIPT_DIR/backfill-sessions.sh" >/dev/null
 assert_eq "backfill writes the narrative" "yes" "$(col "$KILLED" "CASE WHEN description LIKE '%Answered.%' THEN 'yes' ELSE 'no' END")"
+assert_eq "backfill keeps the project name" "yes" "$(col "$KILLED" "CASE WHEN name LIKE '[my-app] %' THEN 'yes' ELSE 'no' END")"
 assert_eq "session-start reports nothing" "0"   "$(note_count "$(start probe-2)")"
 
 echo ""
