@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # =============================================================================
-# backfill-sessions.sh — re-process sessions that recorded 0 turns  [UTILITY]
+# backfill-sessions.sh — re-process sessions whose worker never finished  [UTILITY]
 #
-# WHAT IT IS : a manual repair tool. Some sessions end up with a DB row but no
-#              metrics (turns = 0), usually because the background worker
-#              crashed. This re-finds each transcript and re-runs the worker.
+# WHAT IT IS : a manual repair tool. Some sessions end up with an unfinished
+#              DB row, usually because the background worker crashed or was
+#              killed. This re-finds each transcript and re-runs the worker.
 # ITS JOB    : turn "empty" session rows back into fully-analyzed rows.
 # INPUT      : none (no args/stdin) — it reads the SQLite DB for empty rows.
 # IT CALLS   : sqlite3, find, and session-end-worker.sh (the real analyzer).
 #
 # HOW TO READ THIS FILE — runs top to bottom, in these sections:
 #   [setup]        strict mode, locate self, load shared libs, open the DB
-#   [find-empty]   query the DB for sessions with 0 turns
+#   [find-empty]   query the DB for unfinished rows
 #   [backfill]     loop each session: find its transcript, re-run the worker
 #   [summary]      print how many were processed vs skipped
 # =============================================================================
@@ -33,12 +33,11 @@ source "$SCRIPT_DIR/lib/sessions-db.sh"
 init_sessions_db
 
 # --- [find-empty] ------------------------------------------------------------
-# Find empty sessions (have a row but no metrics). The SQL selects finished
-# sessions recorded as 0 turns in the last 30 days — older transcripts no
-# longer exist to re-analyze — oldest first.
+# Find unfinished rows (UNPROCESSED_SQL, lib/sessions-db.sh) from the last 30
+# days — older transcripts no longer exist to re-analyze — oldest first.
 EMPTY_SESSIONS=$(sqlite3 "$DB_PATH" "
   SELECT session_id FROM sessions
-  WHERE turns = 0 AND status = 'done' AND date >= date('now', '-30 days')
+  WHERE $UNPROCESSED_SQL AND date >= date('now', '-30 days')
   ORDER BY created_at;
 ")
 

@@ -469,6 +469,16 @@ $(echo "$COMMITS_PRODUCED" | jq -r '.[] | "  \(.hash) \(.message)"')"
 ${CONDENSED}"
 fi
 
+# [early save] ----------------------------------------------------------------
+# Save the metrics before the slow LLM calls: a shutdown right after the session
+# ends kills this worker mid-call, and used to lose them. The row stays
+# 'in_progress' under its placeholder name until the final write below, which is
+# how an unfinished row is recognised (UNPROCESSED_SQL).
+init_sessions_db
+db_update_metrics "$SESSION_ID" "$DURATION_MINUTES" "$COST_USD" "$TOTAL_TURNS" \
+  "$TOTAL_TOOL_CALLS" "$TOOL_ERRORS_COUNT" "$FILES_MODIFIED_COUNT" \
+  0 "" "" "$FIRST_PROMPT" in_progress
+
 # [narrative] -----------------------------------------------------------------
 # --- LLM narrative (runs for ALL sessions with a transcript) ---
 # The narrative is the one LLM feature the pipeline keeps — the signal the user

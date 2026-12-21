@@ -28,6 +28,13 @@
 # Path to the database file (lives in the gitignored .state/ runtime dir).
 DB_PATH="$STATE_DIR/sessions.db"
 
+# SQL condition for a finished row whose worker never completed: it still has the
+# placeholder name, or lacks a narrative it should have. Trivial sessions (<3
+# turns, 0 files) skip the narrative on purpose, so they must not match. Shared by
+# session-start (warns) and backfill (repairs) so the warning is always clearable.
+UNPROCESSED_SQL="status = 'done' AND (name LIKE '%(in progress)'
+  OR (COALESCE(description, '') = '' AND (turns >= 3 OR files_modified > 0)))"
+
 # init_sessions_db — create the DB file + `sessions` table if they don't exist.
 # Safe to call every run (CREATE TABLE IF NOT EXISTS + ignored ALTERs).
 init_sessions_db() {
@@ -182,7 +189,7 @@ db_get_field() {
 # db_update_metrics — write the end-of-session numbers + flag analysis in one go,
 # and mark the row 'done'. Called by the worker. args (in order):
 #   session_id, duration, cost, turns, tool_calls, tool_errors, files_modified,
-#   flagged, issue, suggestion, [first_prompt]
+#   flagged, issue, suggestion, [first_prompt], [status, default done]
 # `${10}` / `${11:-}` : positional args past 9 need braces; `:-` defaults the
 # optional first_prompt to empty. first_prompt is capped at 500 chars (substring —
 # not `head -c`, which can SIGPIPE-kill the caller under pipefail).
@@ -190,6 +197,7 @@ db_update_metrics() {
   local session_id="$1" duration="$2" cost="$3" turns="$4"
   local tool_calls="$5" tool_errors="$6" files_modified="$7"
   local flagged="$8" issue="$9" suggestion="${10}" first_prompt="${11:-}"
+  local status="${12:-done}"
   sqlite3 "$DB_PATH" "
     UPDATE sessions SET
       duration = $duration,
@@ -202,7 +210,7 @@ db_update_metrics() {
       issue = '$(echo "$issue" | sed "s/'/''/g")',
       suggestion = '$(echo "$suggestion" | sed "s/'/''/g")',
       first_prompt = '$(printf '%s' "${first_prompt:0:500}" | sed "s/'/''/g")',
-      status = 'done'
+      status = '$status'
     WHERE session_id = '$session_id';
   "
 }

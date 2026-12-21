@@ -92,6 +92,8 @@ for many seconds).
    The pre-LLM verdict is preserved in `heuristic_flagged` (the LLM may clear
    `flagged` but never touches this — it feeds the calibration watchdog).
 10. Runs condensed transcript extraction via `transcript-analyzer.py --condensed`.
+    The metrics are saved to the DB here, before the LLM calls, so a worker
+    killed mid-call loses only the narrative; `logbook backfill` completes it.
 11. **LLM narrative** (for ALL sessions with a transcript) — sends the
     condensed transcript to an LLM with a structured prompt; returns 5-section
     markdown: Goal, Approach, Outcome, Friction, Improvement Signal. Model

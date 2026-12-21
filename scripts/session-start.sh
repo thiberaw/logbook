@@ -157,14 +157,14 @@ jq -n \
 }' > "$ACTIVE_FILE"
 
 # [unprocessed-check] ---------------------------------------------------------
-# A crashed session-end worker leaves a row with metrics but no narrative
-# (description), invisible until the next morning-review. Surface it HERE, in
+# A crashed session-end worker leaves an unfinished row (UNPROCESSED_SQL),
+# invisible until the next morning-review. Surface it HERE, in
 # every session, as one loud line — but only when there is something to report,
 # so a healthy machine adds zero context. status='done' excludes live/in-progress
 # sessions (stale ones were just marked done above); `logbook backfill` re-runs
 # the worker on them. Failure of the probe must never break the hook.
 UNPROCESSED_NOTE=""
-UNPROCESSED_COUNT=$(sqlite3 "$DB_PATH" "SELECT count(*) FROM sessions WHERE (description IS NULL OR description='') AND status='done' AND date >= date('now','-7 days');" 2>/dev/null || echo 0)
+UNPROCESSED_COUNT=$(sqlite3 "$DB_PATH" "SELECT count(*) FROM sessions WHERE $UNPROCESSED_SQL AND date >= date('now','-7 days');" 2>/dev/null || echo 0)
 [[ "$UNPROCESSED_COUNT" =~ ^[0-9]+$ ]] || UNPROCESSED_COUNT=0
 if [ "$UNPROCESSED_COUNT" -gt 0 ]; then
   UNPROCESSED_NOTE="⚠ ${UNPROCESSED_COUNT} past session(s) have unprocessed metrics — run \`logbook backfill\`."
