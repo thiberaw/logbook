@@ -69,8 +69,10 @@ _select_articles() {
     #   - articles: the rest, sorted by priority, then sliced to the first $max (.[:$max])
     # 2>/dev/null || echo '{...}' = if jq errors, fall back to an empty result.
     # Articles: prefer unseen ("fresh"); if none are unseen, fall back to the
-    # top already-seen non-release articles tagged {stale:true} so an empty-feed
-    # day still surfaces reading rather than a blank section. Releases stay
+    # already-seen non-release articles shown longest ago, tagged {stale:true}, so
+    # an empty-feed day still surfaces reading rather than a blank section. The
+    # seen list is in display order, so the last index of a hash = when it was last
+    # shown; sorting on it rotates the pool across a multi-day review. Releases stay
     # unseen-only (the stale fallback is scoped to articles by request).
     _split_json=$(jq --slurpfile seen "$_sa_seen_hashes" --argjson max "$max_articles" '
       ([.articles[] | . + {url_hash: (.url | @base64)}]) as $all
@@ -80,7 +82,7 @@ _select_articles() {
           releases: ($unseen | map(select(.is_release == true)) | sort_by(.priority)),
           articles: (
             if ($fresh | length) > 0 then $fresh
-            else ($all | map(select(.is_release != true)) | sort_by(.priority) | .[:$max] | map(. + {stale: true}))
+            else ($all | map(select(.is_release != true)) | sort_by([(.url_hash as $h | $seen[0] | rindex($h)), .priority]) | .[:$max] | map(. + {stale: true}))
             end
           )
         }

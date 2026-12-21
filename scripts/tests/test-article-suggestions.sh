@@ -80,6 +80,18 @@ assert_eq "only the 1 unseen article surfaces" "1" "$(jq '.suggested_articles | 
 assert_eq "it is the unseen article B"         "Fresh article B" "$(jq -r '.suggested_articles[0].title' "$DAILY")"
 assert_eq "no article tagged stale"            "0" "$(jq '[.suggested_articles[] | select(.stale == true)] | length' "$DAILY")"
 
+# --- Case C: several days reviewed in one run ---------------------------------
+# All days share one cache. Once it runs out, the fallback must rotate through it
+# (longest-ago-shown first) instead of repeating the same top articles every day.
+echo "Case C — multi-day run: stale articles rotate"
+jq -n '{articles: [range(1; 9) | {title: "A\(.)", url: "https://example.com/\(.)", source_domain: "x.com", description: "", priority: 1}]}' > "$CACHE"
+echo '[]' > "$SEEN"
+day_titles() { echo '{}' > "$DAILY"; show_article_suggestions_silent; jq -r '[.suggested_articles[].title] | join(" ")' "$DAILY"; }
+assert_eq "day 1 fresh"                  "A1 A2 A3 A4" "$(day_titles)"
+assert_eq "day 2 fresh"                  "A5 A6 A7 A8" "$(day_titles)"
+assert_eq "day 3 repeats day 1"          "A1 A2 A3 A4" "$(day_titles)"
+assert_eq "day 4 repeats day 2, not day 3" "A5 A6 A7 A8" "$(day_titles)"
+
 echo ""
 if [ "$FAILS" -eq 0 ]; then
   echo "ALL PASS (test-article-suggestions.sh)"
