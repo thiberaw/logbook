@@ -37,6 +37,10 @@ UNPROCESSED_SQL="status = 'done' AND (name LIKE '%(in progress)'
 
 # init_sessions_db — create the DB file + `sessions` table if they don't exist.
 # Safe to call every run (CREATE TABLE IF NOT EXISTS + ignored ALTERs).
+# Wait for a concurrent writer instead of failing at once with "database is
+# locked": two sessions ending together would otherwise lose one of them.
+sqlite3() { command sqlite3 -cmd '.timeout 30000' "$@"; }
+
 init_sessions_db() {
   mkdir -p "$STATE_DIR"
   # `<<'SQL' ... SQL` is a here-doc: everything up to the closing SQL is fed to
