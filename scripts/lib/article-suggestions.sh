@@ -68,23 +68,12 @@ _select_articles() {
     #   - releases: entries flagged is_release==true, sorted by priority (no cap)
     #   - articles: the rest, sorted by priority, then sliced to the first $max (.[:$max])
     # 2>/dev/null || echo '{...}' = if jq errors, fall back to an empty result.
-    # Articles: prefer unseen ("fresh"); if none are unseen, fall back to the
-    # already-seen non-release articles shown longest ago, tagged {stale:true}, so
-    # an empty-feed day still surfaces reading rather than a blank section. The
-    # seen list is in display order, so the last index of a hash = when it was last
-    # shown; sorting on it rotates the pool across a multi-day review. Releases stay
-    # unseen-only (the stale fallback is scoped to articles by request).
     _split_json=$(jq --slurpfile seen "$_sa_seen_hashes" --argjson max "$max_articles" '
-      ([.articles[] | . + {url_hash: (.url | @base64)}]) as $all
-      | ($all | map(select(.url_hash as $h | $seen[0] | index($h) | not))) as $unseen
-      | ($unseen | map(select(.is_release != true)) | sort_by(.priority) | .[:$max]) as $fresh
+      ([.articles[] | . + {url_hash: (.url | @base64)}]
+        | map(select(.url_hash as $h | $seen[0] | index($h) | not))) as $unseen
       | {
           releases: ($unseen | map(select(.is_release == true)) | sort_by(.priority)),
-          articles: (
-            if ($fresh | length) > 0 then $fresh
-            else ($all | map(select(.is_release != true)) | sort_by([(.url_hash as $h | $seen[0] | rindex($h)), .priority]) | .[:$max] | map(. + {stale: true}))
-            end
-          )
+          articles: ($unseen | map(select(.is_release != true)) | sort_by(.priority) | .[:$max])
         }
     ' "$cache_file" 2>/dev/null || echo '{"releases":[],"articles":[]}')
   else
@@ -102,18 +91,17 @@ _select_articles() {
   _sa_releases=$(printf '%s' "$_split_json" | jq '.releases')
   _sa_selected=$(printf '%s' "$_split_json" | jq '.articles')
 
-  local rel_count art_count stale_count cache_count
+  local rel_count art_count cache_count
   rel_count=$(printf '%s\n' "$_sa_releases" | jq 'length')   # how many releases selected
   art_count=$(printf '%s\n' "$_sa_selected" | jq 'length')   # how many articles selected
-  stale_count=$(printf '%s\n' "$_sa_selected" | jq '[.[] | select(.stale == true)] | length')  # of which re-surfaced
   # ${rel_count:-0} = use 0 if the var is empty/unset, so the -lt numeric test is safe.
   if [ "${rel_count:-0}" -lt 1 ] && [ "${art_count:-0}" -lt 1 ]; then
     cache_count=$(jq '.articles | length' "$cache_file" 2>/dev/null || echo 0)
-    log_warn "article-suggestions: 0 selected (cache=$cache_count, all filtered as already-seen)"
+    log_info "article-suggestions: 0 selected (cache=$cache_count, all filtered as already-seen)"
     return 1
   fi
 
-  log_info "article-suggestions: selected ${rel_count:-0} releases + ${art_count:-0} articles (${stale_count:-0} re-surfaced stale)"
+  log_info "article-suggestions: selected ${rel_count:-0} releases + ${art_count:-0} articles"
   return 0
 }
 
@@ -140,7 +128,7 @@ _render_entries() {
       | gsub("<[^>]*>"; "") | gsub("<[^>]*$"; "")
       | gsub("\\s+"; " ") | gsub("^ +| +$"; "")
     ) as $desc |
-    "\(.key + 1). \($a.title | if length > 78 then .[0:75] + "..." else . end)\(if $a.stale == true then " (previously shown)" else "" end)" +
+    "\(.key + 1). \($a.title | if length > 78 then .[0:75] + "..." else . end)" +
     "\n   \($a.url)" +
     (if ($desc | length) > 10 then "\n   \($desc | if length > 120 then .[0:117] + "..." else . end)" else "" end)
   ' | while IFS= read -r line; do
@@ -218,7 +206,7 @@ _write_articles_to_daily() {
     tmp_daily=$(mktemp)
     # Project each entry down to just the fields the report needs (drop url_hash etc.).
     jq '[.[] | {title, url, source_domain, description, published}]' "$tmp_releases" > "${tmp_releases}.releases"
-    jq '[.[] | {title, url, source_domain, description} + (if .stale == true then {stale: true} else {} end)]' "$tmp_selected" > "${tmp_selected}.articles"
+    jq '[.[] | {title, url, source_domain, description}]' "$tmp_selected" > "${tmp_selected}.articles"
     # Merge those two arrays into the existing daily JSON under fixed keys.
     # --slurpfile X reads a file into $X (array-of-docs, so the doc is $X[0]).
     jq --slurpfile releases "${tmp_releases}.releases" --slurpfile articles "${tmp_selected}.articles" '

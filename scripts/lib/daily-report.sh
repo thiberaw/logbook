@@ -279,7 +279,6 @@ source "$SCRIPT_DIR/lib/pii-scrub.sh"
       # feeds). Description capped at 150 chars (147 + "...").
       jq -r '.suggested_articles[] |
         "- [\(.title)](\(.url))" +
-        (if .stale == true then " _(previously shown)_" else "" end) +
         ((.description // "")
           | gsub("&#[0-9]+;"; " ") | gsub("&[a-z]+;"; " ")
           | gsub("submitted by.*"; "")

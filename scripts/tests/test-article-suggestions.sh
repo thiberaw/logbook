@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # =============================================================================
-# test-article-suggestions.sh — stale re-surfacing fallback  [TEST]
+# test-article-suggestions.sh — unseen-only selection  [TEST]
 #
 # WHAT IT TESTS:  _select_articles + _write_articles_to_daily from
-#                 lib/article-suggestions.sh, focusing on the
-#                 stale-fallback: when every non-release article in the cache
-#                 has already been seen, the day should still surface the top
-#                 articles tagged {stale:true} instead of a blank section —
-#                 while releases stay unseen-only (fallback scoped to articles).
+#                 lib/article-suggestions.sh: an article is suggested once.
+#                 When everything in the cache has been seen, the day gets no
+#                 suggestions instead of repeats.
 # HOW TO RUN:     `bash scripts/tests/test-article-suggestions.sh`
 #                 Runs hermetically against a temp STATE_DIR/DAILY_DIR with a
 #                 fixture cache + seen file; touches no real state or network.
@@ -59,38 +57,40 @@ cat > "$CACHE" <<'JSON'
 JSON
 
 # --- Case A: everything already seen (releases + all articles) ---------------
-# Releases must stay empty (unseen-only); articles must fall back to stale.
-echo "Case A — all seen: articles re-surface stale, releases stay empty"
+echo "Case A — all seen: nothing is suggested"
 jq '[.articles[] | (.url | @base64)]' "$CACHE" > "$SEEN"
 echo '{}' > "$DAILY"
 show_article_suggestions_silent
 
-assert_eq "3 stale articles surfaced"        "3" "$(jq '.suggested_articles | length' "$DAILY")"
-assert_eq "every surfaced article is stale"  "3" "$(jq '[.suggested_articles[] | select(.stale == true)] | length' "$DAILY")"
-assert_eq "releases empty (no stale fallback)" "0" "$(jq '.claude_releases | length' "$DAILY")"
+assert_eq "daily JSON left untouched" "{}" "$(jq -c . "$DAILY")"
 
 # --- Case B: one article unseen ----------------------------------------------
-# Fresh path wins: only the unseen article surfaces, and nothing is tagged stale.
-echo "Case B — one unseen: fresh path, no stale tag"
+echo "Case B — one unseen: only that article surfaces"
 jq '[.articles[] | select(.url != "https://example.com/b") | (.url | @base64)]' "$CACHE" > "$SEEN"
 echo '{}' > "$DAILY"
 show_article_suggestions_silent
 
 assert_eq "only the 1 unseen article surfaces" "1" "$(jq '.suggested_articles | length' "$DAILY")"
 assert_eq "it is the unseen article B"         "Fresh article B" "$(jq -r '.suggested_articles[0].title' "$DAILY")"
-assert_eq "no article tagged stale"            "0" "$(jq '[.suggested_articles[] | select(.stale == true)] | length' "$DAILY")"
 
-# --- Case C: several days reviewed in one run ---------------------------------
-# All days share one cache. Once it runs out, the fallback must rotate through it
-# (longest-ago-shown first) instead of repeating the same top articles every day.
-echo "Case C — multi-day run: stale articles rotate"
-jq -n '{articles: [range(1; 9) | {title: "A\(.)", url: "https://example.com/\(.)", source_domain: "x.com", description: "", priority: 1}]}' > "$CACHE"
+# --- Case C: only a release is unseen ----------------------------------------
+echo "Case C — new release, no new article: no repeats alongside it"
+jq '[.articles[] | select(.is_release != true) | (.url | @base64)]' "$CACHE" > "$SEEN"
+echo '{}' > "$DAILY"
+show_article_suggestions_silent
+
+assert_eq "the release surfaces"  "1" "$(jq '.claude_releases | length' "$DAILY")"
+assert_eq "no article is repeated" "0" "$(jq '.suggested_articles | length' "$DAILY")"
+
+# --- Case D: several days reviewed in one run ---------------------------------
+# All days share one cache: each article is shown once, then the days are empty.
+echo "Case D — multi-day run: each article shown once"
+jq -n '{articles: [range(1; 7) | {title: "A\(.)", url: "https://example.com/\(.)", source_domain: "x.com", description: "", priority: 1}]}' > "$CACHE"
 echo '[]' > "$SEEN"
-day_titles() { echo '{}' > "$DAILY"; show_article_suggestions_silent; jq -r '[.suggested_articles[].title] | join(" ")' "$DAILY"; }
-assert_eq "day 1 fresh"                  "A1 A2 A3 A4" "$(day_titles)"
-assert_eq "day 2 fresh"                  "A5 A6 A7 A8" "$(day_titles)"
-assert_eq "day 3 repeats day 1"          "A1 A2 A3 A4" "$(day_titles)"
-assert_eq "day 4 repeats day 2, not day 3" "A5 A6 A7 A8" "$(day_titles)"
+day_titles() { echo '{}' > "$DAILY"; show_article_suggestions_silent; jq -r '[.suggested_articles[]?.title] | join(" ")' "$DAILY"; }
+assert_eq "day 1: first four"    "A1 A2 A3 A4" "$(day_titles)"
+assert_eq "day 2: remaining two" "A5 A6" "$(day_titles)"
+assert_eq "day 3: none left"     "" "$(day_titles)"
 
 echo ""
 if [ "$FAILS" -eq 0 ]; then
