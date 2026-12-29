@@ -41,11 +41,11 @@ sqlite3 "$(logbook path db)" \
 ```
 
 If more than half of recent done sessions have 0 turns, show a warning:
-> **Pipeline health**: {N} of {total} recent sessions have empty metrics. Check the session-end log for errors.
+> **Pipeline health**: {N} of {total} recent sessions have empty metrics. Check `logbook.log` for errors.
 
-Also check if the log exists and show the last error:
+Also show the last log lines (a missing file here is itself a pipeline problem — report it):
 ```bash
-tail -5 "$(logbook path state)/session-end.log" 2>/dev/null
+tail -5 "$(logbook path state)/logbook.log"
 ```
 
 ## Step 2: Read today's daily metadata
